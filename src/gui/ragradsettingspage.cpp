@@ -15,6 +15,8 @@
 #include "gui/ragradsettingspage.h"
 
 #include "common/utility.h"
+#include "gui/accountmanager.h"
+#include "gui/accountsettings.h"
 #include "gui/application.h"
 #include "gui/folderman.h"
 #include "gui/guiutility.h"
@@ -45,6 +47,7 @@ RagradSettingsPage::RagradSettingsPage(QWidget *parent)
     : QWidget(parent)
     , _quickWidget(new QmlUtils::OCQuickWidget(this))
 {
+    connect(AccountManager::instance(), &AccountManager::accountsChanged, this, &RagradSettingsPage::changed);
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->addWidget(_quickWidget);
@@ -187,6 +190,20 @@ void RagradSettingsPage::setUploadLimit(int limit)
     ConfigFile().setUploadLimit(std::max(1, limit));
     FolderMan::instance()->setDirtyNetworkLimits();
     Q_EMIT changed();
+}
+
+bool RagradSettingsPage::accountConnected() const
+{
+    return AccountManager::instance()->accounts().size() == 1;
+}
+
+void RagradSettingsPage::disconnectComputer()
+{
+    const auto accounts = AccountManager::instance()->accounts();
+    if (accounts.size() == 1) {
+        if (auto *settings = ocApp()->settingsDialog()->accountSettings(accounts.first()->account().get()))
+            QMetaObject::invokeMethod(settings, "slotDeleteAccount");
+    }
 }
 
 void RagradSettingsPage::openIgnoredFiles()

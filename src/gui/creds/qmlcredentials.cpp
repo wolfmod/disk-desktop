@@ -77,10 +77,11 @@ bool QmlOAuthCredentials::isValid() const
 }
 
 QmlAppTokenCredentials::QmlAppTokenCredentials(
-    QNetworkAccessManager *nam, const QUrl &host, const QString &displayName, const QString &userName, QObject *parent)
+    QNetworkAccessManager *nam, const QUrl &host, const QString &displayName, const QString &userName, bool existingConnection, QObject *parent)
     : QmlCredentials(host, displayName, parent)
     , _login(new AppTokenLogin(nam, host, this))
     , _userName(userName)
+    , _requiresReconnect(existingConnection && userName.isEmpty())
 {
     connect(_login, &AppTokenLogin::succeeded, this, [this](const QString &user, const QString &token, const QString &label) {
         setBusy(false);
@@ -94,7 +95,7 @@ QmlAppTokenCredentials::QmlAppTokenCredentials(
 
 void QmlAppTokenCredentials::login(const QString &login, const QString &password)
 {
-    if (_busy) {
+    if (_busy || _requiresReconnect) {
         return;
     }
     setErrorMessage({});
@@ -109,7 +110,17 @@ void QmlAppTokenCredentials::login(const QString &login, const QString &password
 
 bool QmlAppTokenCredentials::isReady() const
 {
-    return !_busy;
+    return !_busy && !_requiresReconnect;
+}
+
+bool QmlAppTokenCredentials::requiresReconnect() const
+{
+    return _requiresReconnect;
+}
+
+void QmlAppTokenCredentials::reportAccountMismatch()
+{
+    setErrorMessage(tr("Это подключение принадлежит другой учётке. Выйдите из этого окна и выберите «Сменить аккаунт» в меню профиля."));
 }
 
 QString QmlAppTokenCredentials::errorMessage() const

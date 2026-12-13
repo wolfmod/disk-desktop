@@ -28,6 +28,7 @@ namespace GraphApi {
     public:
         Drives(const AccountPtr &account, QObject *parent = nullptr);
         ~Drives();
+        static bool isCompleteList(const QJsonObject &response);
         const QList<OpenAPI::OAIDrive> &drives() const;
 
     private:

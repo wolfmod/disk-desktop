@@ -76,6 +76,9 @@ public:
     Q_INVOKABLE void openIgnoredFiles();
     // журнал работы — для поддержки (окно RagradLogSettings)
     Q_INVOKABLE void openLog();
+    Q_PROPERTY(bool accountConnected READ accountConnected NOTIFY changed)
+    bool accountConnected() const;
+    Q_INVOKABLE void disconnectComputer();
 
 Q_SIGNALS:
     void changed();

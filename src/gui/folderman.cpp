@@ -13,6 +13,9 @@
  */
 
 #include "folderman.h"
+#ifdef Q_OS_WIN
+#include "gui/ragradaccountswitch.h"
+#endif
 
 #include "account.h"
 #include "accountmanager.h"
@@ -96,7 +99,7 @@ FolderMan::FolderMan()
     auto updateSyncRoots = [] {
         // set the metadata for a sync root, depending on the number of accounts
         for (const auto &accountStatePtr : AccountManager::instance()->accounts()) {
-            if (accountStatePtr->account()->hasDefaultSyncRoot()) {
+            if (!accountStatePtr->isSignedOut() && accountStatePtr->account()->hasDefaultSyncRoot()) {
                 // Диск Ра Град: подпись папки в Проводнике (desktop.ini LocalizedResourcename) — отображаемое имя «Диск»,
                 // внутреннее имя людям не показываем
                 Folder::prepareFolder(accountStatePtr->account()->defaultSyncRoot(),
@@ -410,6 +413,12 @@ Folder *FolderMan::addFolderInternal(
         connect(
             &folder->syncEngine().syncFileStatusTracker(), &SyncFileStatusTracker::fileStatusChanged, _socketApi.get(), &SocketApi::broadcastStatusPushMessage);
         connect(folder, &Folder::watchedFileChangedExternally, &folder->syncEngine().syncFileStatusTracker(), &SyncFileStatusTracker::slotPathTouched);
+#ifdef Q_OS_WIN
+        connect(folder, &Folder::syncFinished, folder, [folder](const SyncResult &result) {
+            if (result.status() == SyncResult::Success && folder->isReady() && folder->vfs().mode() == Vfs::Mode::WindowsCfApi)
+                Ragrad::restoreOfflineItems(folder);
+        });
+#endif
         registerFolderWithSocketApi(folder);
     }
     return folder;

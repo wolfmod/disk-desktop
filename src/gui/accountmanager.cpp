@@ -51,6 +51,11 @@ const QString userUUIDC()
     return QStringLiteral("uuid");
 }
 
+auto appTokenUserC()
+{
+    return QStringLiteral("app_token_user");
+}
+
 auto caCertsKeyC()
 {
     return QStringLiteral("CaCertificates");
@@ -116,7 +121,7 @@ bool AccountManager::restore()
         acc->setDefaultSyncRoot(settings.value(defaultSyncRootC()).toString());
 
         // Диск Ра Град: вход только по логину и ключу устройства (см. creds/apptokencredentials.h)
-        acc->setCredentials(new AppTokenCredentials);
+        acc->setCredentials(new AppTokenCredentials(settings.value(appTokenUserC()).toString()));
 
         // now the server cert
         const auto certs = QSslCertificate::fromData(settings.value(caCertsKeyC()).toByteArray());
@@ -134,6 +139,11 @@ bool AccountManager::restore()
 
 void AccountManager::save()
 {
+    writeAccounts();
+}
+
+bool AccountManager::writeAccounts()
+{
     auto settings = ConfigFile::makeQSettings();
     settings.remove(accountsC());
     settings.beginWriteArray(accountsC(), _accounts.size());
@@ -146,6 +156,9 @@ void AccountManager::save()
         settings.setValue(urlC(), account->_url.toString());
         settings.setValue(davUserDisplyNameC(), account->_displayName);
         settings.setValue(userUUIDC(), account->uuid());
+        if (auto *credentials = qobject_cast<const AppTokenCredentials *>(account->credentials())) {
+            settings.setValue(appTokenUserC(), credentials->userName());
+        }
         if (account->hasCapabilities()) {
             settings.setValue(capabilitesC(), account->capabilities().raw());
         }
@@ -169,7 +182,8 @@ void AccountManager::save()
     }
     settings.endArray();
 
-    qCInfo(lcAccountManager) << u"Saved all account settings";
+    settings.sync();
+    return settings.status() == QSettings::NoError;
 }
 
 QStringList AccountManager::accountNames() const
@@ -205,6 +219,38 @@ AccountStatePtr AccountManager::account(const QUuid uuid)
 AccountStatePtr AccountManager::addAccount(const AccountPtr &newAccount)
 {
     return addAccountState(AccountState::fromNewAccount(newAccount));
+}
+
+AccountStatePtr AccountManager::replaceSignedOutAccount(AccountStatePtr previous, const AccountPtr &next)
+{
+    if (!previous || !previous->isSignedOut() || !next || !next->credentials()->ready() || !_accounts.contains(previous->account()->uuid())
+        || _accounts.contains(next->uuid()) || next->hasDefaultSyncRoot())
+        return {};
+    const auto oldId = previous->account()->uuid();
+    const auto root = previous->account()->defaultSyncRoot();
+    if (Utility::getDirectorySyncRootMarkings(root).second != oldId)
+        return {};
+    auto replacement = AccountState::fromNewAccount(next);
+    next->_defaultSyncRoot = root;
+    Utility::unmarkDirectoryAsSyncRoot(root);
+    _accounts.remove(oldId);
+    _accounts.insert(next->uuid(), replacement.get());
+    // Record a single settings transition. On a restart restore() marks the root
+    // with the UUID of whichever complete profile made it to disk.
+    if (!writeAccounts()) {
+        _accounts.remove(next->uuid());
+        _accounts.insert(oldId, previous);
+        next->_defaultSyncRoot.clear();
+        Utility::markDirectoryAsSyncRoot(root, oldId);
+        writeAccounts();
+        return {};
+    }
+    Utility::markDirectoryAsSyncRoot(root, next->uuid());
+    previous->account()->credentials()->forgetSensitiveData();
+    previous->account()->credentialManager()->clear();
+    Q_EMIT accountRemoved(previous);
+    previous->deleteLater();
+    return addAccountState(std::move(replacement));
 }
 
 void AccountManager::deleteAccount(AccountStatePtr account)

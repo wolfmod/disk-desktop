@@ -29,6 +29,8 @@ Pane {
     readonly property AccountSettings accountSettings: ocContext
     readonly property OCQuickWidget widget: ocQuickWidget
 
+    readonly property bool signedOut: Qt.platform.os === "windows" && accountSettings.accountState.state === AccountState.SignedOut
+
     // палитра мобильного «Диска» (disk-app/lib/ui/common.dart)
     readonly property color cText: "#1A1A1A"
     readonly property color cMuted: "#8F9399"
@@ -94,15 +96,27 @@ Pane {
         target: widget
 
         function onFocusFirst() {
-            openFolderButton.forceActiveFocus(Qt.TabFocusReason);
+            if (folderSyncPanel.signedOut) signInButton.forceActiveFocus(Qt.TabFocusReason);
+            else openFolderButton.forceActiveFocus(Qt.TabFocusReason);
         }
 
         function onFocusLast() {
-            listView.forceActiveFocus(Qt.TabFocusReason);
+            if (folderSyncPanel.signedOut) signInButton.forceActiveFocus(Qt.TabFocusReason);
+            else listView.forceActiveFocus(Qt.TabFocusReason);
         }
     }
 
+    RagradButton {
+        id: signInButton
+        anchors.centerIn: parent
+        visible: folderSyncPanel.signedOut
+        primary: true
+        text: qsTr("Войти в Диск")
+        onClicked: accountSettings.slotToggleSignInState()
+    }
+
     ColumnLayout {
+        visible: !folderSyncPanel.signedOut
         anchors.fill: parent
         anchors.leftMargin: 20
         anchors.rightMargin: 20
@@ -172,6 +186,8 @@ Pane {
 
                 ColumnLayout {
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.preferredWidth: 0
                     Layout.alignment: Qt.AlignVCenter
                     spacing: 2
 
@@ -261,6 +277,10 @@ Pane {
                 }
 
                 ColumnLayout {
+                    readonly property real buttonWidth: Math.ceil(Math.max(openFolderButton.implicitWidth, openWebButton.implicitWidth))
+                    Layout.minimumWidth: buttonWidth
+                    Layout.preferredWidth: buttonWidth
+                    Layout.maximumWidth: buttonWidth
                     Layout.alignment: Qt.AlignVCenter
                     spacing: 8
 

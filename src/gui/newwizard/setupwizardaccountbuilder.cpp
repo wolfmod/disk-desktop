@@ -102,7 +102,7 @@ QUrl SetupWizardAccountBuilder::serverUrl() const
     return _serverUrl;
 }
 
-AccountPtr SetupWizardAccountBuilder::build() const
+AccountPtr SetupWizardAccountBuilder::build(bool persist) const
 {
     auto newAccountPtr = Account::create(QUuid::createUuid());
 
@@ -118,14 +118,16 @@ AccountPtr SetupWizardAccountBuilder::build() const
 
     // TODO: perhaps _authenticationStrategy->setUpAccountPtr(...) would be more elegant? no need for getters then
     newAccountPtr->setCredentials(_authenticationStrategy->makeCreds());
-    newAccountPtr->credentials()->persist();
-    _authenticationStrategy->persist(newAccountPtr);
+    if (persist) {
+        newAccountPtr->credentials()->persist();
+        _authenticationStrategy->persist(newAccountPtr);
+    }
 
     newAccountPtr->setDavDisplayName(_displayName);
 
     newAccountPtr->addApprovedCerts({ _customTrustedCaCertificates.begin(), _customTrustedCaCertificates.end() });
 
-    if (!_defaultSyncTargetDir.isEmpty()) {
+    if (persist && !_defaultSyncTargetDir.isEmpty()) {
         newAccountPtr->setDefaultSyncRoot(_defaultSyncTargetDir);
     }
 

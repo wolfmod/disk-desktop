@@ -71,6 +71,10 @@ public:
     };
     Q_ENUM(ChangeReason)
 
+#ifdef Q_OS_WIN
+    void keepExplorerIniForVerifiedRemoval() { _keepExplorerIniForVerifiedRemoval = true; }
+    static QByteArray explorerFolderIni(const QString &displayName, const QString &description);
+#endif
     static void prepareFolder(const QString &path, const QString &displayName, const QString &description, bool override);
 
     ~Folder() override;
@@ -103,6 +107,7 @@ public:
      * The full remote WebDAV URL
      */
     QUrl webDavUrl() const;
+    QString spaceId() const { return _definition.spaceId(); }
 
     /**
      * switch sync on or off
@@ -334,6 +339,7 @@ private:
     void createGuiLog(const QString &filename, LogStatus status, int count,
         const QString &renameTarget = QString());
 
+    VfsSetupParams vfsSetupParams();
     void startVfs();
 
     AccountStatePtr _accountState;
@@ -361,6 +367,9 @@ private:
      * Setting up vfs is a async operation
      */
     bool _vfsIsReady = false;
+#ifdef Q_OS_WIN
+    bool _keepExplorerIniForVerifiedRemoval = false;
+#endif
 
     /**
      * Watches this folder's local directory for changes.

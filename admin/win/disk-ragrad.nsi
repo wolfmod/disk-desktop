@@ -129,11 +129,11 @@ ragrad_end_kill:
 ; сведения о файле (Свойства → Подробно): название, версия и издатель
 VIProductVersion "@{ragrad_vi_version}"
 VIFileVersion "@{ragrad_vi_version}"
-VIAddVersionKey /LANG=${LANG_RUSSIAN} "ProductName" "@{productname}"
+VIAddVersionKey /LANG=${LANG_RUSSIAN} "ProductName" "@{ragrad_display_name}"
 VIAddVersionKey /LANG=${LANG_RUSSIAN} "ProductVersion" "@{version}"
 VIAddVersionKey /LANG=${LANG_RUSSIAN} "FileVersion" "@{version}"
 VIAddVersionKey /LANG=${LANG_RUSSIAN} "FileDescription" "Установка программы «@{ragrad_display_name}»"
-VIAddVersionKey /LANG=${LANG_RUSSIAN} "CompanyName" "@{company}"
+VIAddVersionKey /LANG=${LANG_RUSSIAN} "CompanyName" "Ра Град"
 VIAddVersionKey /LANG=${LANG_RUSSIAN} "LegalCopyright" "© @{company}"
 
 Var RagradCloud
@@ -287,7 +287,7 @@ Section
   WriteRegStr SHCTX "${uninstkey}" "UninstallString" '"$INSTDIR\uninstall.exe"'
   WriteRegStr SHCTX "${uninstkey}" "DisplayIcon" "$INSTDIR\@{iconname}"
   WriteRegStr SHCTX "${uninstkey}" "URLInfoAbout" "@{website}"
-  WriteRegStr SHCTX "${uninstkey}" "Publisher" "@{company}"
+  WriteRegStr SHCTX "${uninstkey}" "Publisher" "Ра Град"
   WriteRegStr SHCTX "${uninstkey}" "DisplayVersion" "@{version}"
   WriteRegDWORD SHCTX "${uninstkey}" "EstimatedSize" "@{estimated_size}"
 

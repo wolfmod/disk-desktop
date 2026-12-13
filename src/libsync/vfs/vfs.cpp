@@ -84,6 +84,14 @@ void Vfs::start(const VfsSetupParams &params)
 }
 
 
+void Vfs::unregisterFolder(const VfsSetupParams &fallback)
+{
+    if (!_setupParams) {
+        _setupParams = std::make_unique<VfsSetupParams>(fallback);
+    }
+    unregisterFolder();
+}
+
 void Vfs::wipeDehydratedVirtualFiles()
 {
     if (mode() == Vfs::Mode::Off) {

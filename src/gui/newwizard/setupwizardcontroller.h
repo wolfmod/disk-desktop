@@ -34,7 +34,7 @@ class SetupWizardController : public QObject
     Q_OBJECT
 
 public:
-    explicit SetupWizardController(SettingsDialog *parent);
+    explicit SetupWizardController(SettingsDialog *parent, bool switching = false);
     ~SetupWizardController() noexcept override;
 
     /**
@@ -52,6 +52,7 @@ Q_SIGNALS:
 private:
     void changeStateTo(SetupWizardState nextState, SetupWizardControllerPrivate::ChangeReason reason = SetupWizardControllerPrivate::ChangeReason::Default);
 
+    bool _switching;
     SetupWizardContext *_context = nullptr;
 
     // keeping a pointer on the current page allows us to check whether the controller has been initialized yet

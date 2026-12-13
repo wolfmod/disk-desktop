@@ -65,13 +65,15 @@ Credentials {
             wrapMode: Text.WordWrap
             font.pixelSize: 14
             color: "#8F9399"
-            text: knownUser ? qsTr("Введите пароль, чтобы продолжить работу с Диском") : qsTr("Войдите с логином и паролем сотрудника")
+            text: credentials.requiresReconnect
+                  ? qsTr("Закройте это окно. В меню профиля выберите «Сменить аккаунт», затем войдите в нужный аккаунт.")
+                  : knownUser ? qsTr("Введите пароль, чтобы продолжить работу с Диском") : qsTr("Войдите с логином и паролем сотрудника")
         }
 
         RoundField {
             id: loginField
             Layout.fillWidth: true
-            visible: !knownUser
+            visible: !knownUser && !credentials.requiresReconnect
             enabled: !credentials.busy
             placeholderText: qsTr("Телефон, почта или логин")
             inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
@@ -82,6 +84,7 @@ Credentials {
         RoundField {
             id: passwordField
             Layout.fillWidth: true
+            visible: !credentials.requiresReconnect
             enabled: !credentials.busy
             echoMode: TextInput.Password
             placeholderText: qsTr("Пароль")
@@ -101,10 +104,11 @@ Credentials {
         RagradButton {
             id: loginButton
             Layout.fillWidth: true
+            visible: !credentials.requiresReconnect
             Layout.topMargin: 4
             implicitHeight: 44
             primary: true
-            enabled: !credentials.busy && passwordField.text !== "" && (knownUser || loginField.text.trim() !== "")
+            enabled: credentials.ready && passwordField.text !== "" && (knownUser || loginField.text.trim() !== "")
             text: credentials.busy ? qsTr("Вход…") : qsTr("Войти")
             onClicked: submit()
             Keys.onTabPressed: event => {
@@ -128,6 +132,9 @@ Credentials {
         target: widget
 
         function onFocusFirst() {
+            if (credentials.requiresReconnect) {
+                return;
+            }
             if (knownUser) {
                 passwordField.forceActiveFocus(Qt.TabFocusReason);
             } else {

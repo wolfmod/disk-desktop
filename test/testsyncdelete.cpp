@@ -59,6 +59,35 @@ private Q_SLOTS:
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
     }
 
+    void testLocalDirectoryDeletionRequestCount()
+    {
+        using namespace Qt::Literals::StringLiterals;
+        QFETCH_GLOBAL(Vfs::Mode, vfsMode);
+        QFETCH_GLOBAL(bool, filesAreDehydrated);
+        FileInfo tree = FileInfo::A12_B12_C12_S12();
+        tree.mkdir(u"zz_batch"_s);
+        for (int i = 0; i < 300; ++i) {
+            tree.insert(u"zz_batch/%1"_s.arg(i));
+        }
+        FakeFolder folder(tree, vfsMode, filesAreDehydrated);
+        QStringList deleted;
+        folder.setServerOverride([&](auto operation, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
+            if (operation == QNetworkAccessManager::DeleteOperation || request.attribute(QNetworkRequest::CustomVerbAttribute).toByteArray() == "DELETE") {
+                deleted.append(request.url().path());
+            }
+            return nullptr;
+        });
+        folder.localModifier().remove(u"zz_batch"_s);
+        QVERIFY(folder.applyLocalModificationsAndSync());
+        QVERIFY(!folder.currentRemoteState().find(u"zz_batch"_s));
+        QVERIFY(folder.currentRemoteState().find(u"A/a1"_s));
+        qInfo() << "Deleted directory with 300 files; DAV DELETE count:" << deleted.size();
+        QCOMPARE(deleted.size(), 1);
+        for (const auto &path : deleted) {
+            QVERIFY(path.endsWith(u"/zz_batch"_s) || path.contains(u"/zz_batch/"_s));
+        }
+    }
+
     void issue1329()
     {
         QFETCH_GLOBAL(Vfs::Mode, vfsMode);

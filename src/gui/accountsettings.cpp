@@ -14,6 +14,10 @@
 
 
 #include "accountsettings.h"
+#ifdef Q_OS_WIN
+#include "gui/ragradaccountswitch.h"
+#include <QCheckBox>
+#endif
 #include "ui_accountsettings.h"
 
 
@@ -127,10 +131,30 @@ AccountSettings::AccountSettings(const AccountStatePtr &accountState, QWidget *p
 void AccountSettings::slotToggleSignInState()
 {
     if (_accountState->isSignedOut()) {
+#ifdef Q_OS_WIN
+        ocApp()->runNewAccountWizard(_accountState);
+#else
         _accountState->signIn();
+#endif
     } else {
+#ifdef Q_OS_WIN
+        if (!Ragrad::prepareSignOut(_accountState, this))
+            return;
+#endif
         _accountState->signOutByUi();
+        ocApp()->settingsDialog()->setCurrentAccount(_accountState->account().get());
     }
+}
+
+void AccountSettings::slotSwitchAccount()
+{
+#ifdef Q_OS_WIN
+    if (!_accountState->isSignedOut()) {
+        if (!Ragrad::prepareSignOut(_accountState, this))
+            return;
+    }
+    ocApp()->runNewAccountWizard(_accountState);
+#endif
 }
 
 void AccountSettings::markNotificationsRead()
@@ -315,11 +339,18 @@ void AccountSettings::updateNotifications()
 {
     if (_accountState->isConnected()) {
         auto *job = Notification::createNotificationsJob(_accountState->account(), this);
-        connect(job, &JsonApiJob::finishedSignal, this, [job, this] {
+        const auto generation = ++_notificationGeneration;
+        connect(job, &JsonApiJob::finishedSignal, this, [job, generation, this] {
+            if (generation != _notificationGeneration || !_accountState->isConnected() || !job->ocsSuccess())
+                return;
             const auto oldNotifications = _notifications;
             _notifications = Notification::getNotifications(job);
             auto newNotifications = _notifications;
-            newNotifications.subtract(oldNotifications);
+            if (_hasNotificationBaseline)
+                newNotifications.subtract(oldNotifications);
+            else
+                newNotifications.clear();
+            _hasNotificationBaseline = true;
             for (const auto &notification : newNotifications) {
                 SystemNotificationRequest notificationRequest(notification.title, notification.message, Resources::FontIcon(u''));
                 notificationRequest.setButtons({tr("Mark as read")});
@@ -365,6 +396,10 @@ void AccountSettings::slotAccountStateChanged()
         break;
     }
     case AccountState::SignedOut:
+        ++_notificationGeneration;
+        _hasNotificationBaseline = false;
+        _notifications.clear();
+        Q_EMIT notificationsChanged();
         showConnectionLabel(tr("Signed out"), SyncResult::Offline);
         break;
     case AccountState::Connecting:
@@ -496,6 +531,34 @@ const QSet<Notification> &AccountSettings::notifications() const
 
 void AccountSettings::slotDeleteAccount()
 {
+#ifdef Q_OS_WIN
+    QMessageBox prompt(QMessageBox::Question, tr("Отключить этот компьютер"),
+        tr("Синхронизация с аккаунтом %1 на этом компьютере завершится. Файлы на сервере сохранятся.").arg(_accountState->account()->davDisplayName()),
+        QMessageBox::Cancel, this);
+    prompt.setTextFormat(Qt::PlainText);
+    auto *clean = new QCheckBox(tr("Убрать скачанные копии с этого компьютера"), &prompt);
+    clean->setChecked(Ragrad::cleanupInProgress(_accountState));
+    clean->setEnabled(!clean->isChecked());
+    prompt.setCheckBox(clean);
+    const auto disconnect = prompt.addButton(tr("Отключить"), QMessageBox::AcceptRole);
+    prompt.exec();
+    if (prompt.clickedButton() != disconnect)
+        return;
+    if (!_accountState->isSignedOut()) {
+        if (!Ragrad::prepareSignOut(_accountState, this))
+            return;
+        _accountState->signOutByUi();
+    }
+    if (clean->isChecked() && !Ragrad::clearAccountCopies(_accountState, this))
+        return;
+    const auto uuid = _accountState->account()->uuid();
+    const auto root = _accountState->account()->hasDefaultSyncRoot() ? _accountState->account()->defaultSyncRoot() : QString();
+    AccountManager::instance()->deleteAccount(_accountState);
+    Ragrad::clearFolderLabel(root);
+    if (clean->isChecked())
+        QDir().rmdir(root);
+    Ragrad::finishAccountSwitch(uuid);
+#else
     // Deleting the account potentially deletes 'this', so
     // the QMessageBox should be destroyed before that happens.
     auto messageBox = new FontIconMessageBox({Resources::FontIcon::DefaultGlyphes::Question}, tr("Confirm Account Removal"),
@@ -524,6 +587,7 @@ void AccountSettings::slotDeleteAccount()
         }
     });
     messageBox->open();
+#endif
 }
 
 } // namespace OCC

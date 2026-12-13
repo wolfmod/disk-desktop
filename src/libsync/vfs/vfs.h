@@ -136,6 +136,9 @@ public:
     /// Deregister the folder with the sync provider, like when a folder is removed.
     virtual void unregisterFolder() = 0;
 
+    /// A restored sync root can be removed before this instance has started.
+    void unregisterFolder(const VfsSetupParams &fallback);
+
 
     /** Whether the socket api should show pin state options
      *

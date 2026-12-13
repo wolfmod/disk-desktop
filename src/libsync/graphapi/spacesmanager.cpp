@@ -52,17 +52,23 @@ void SpacesManager::refresh()
     if (!OC_ENSURE(_account->accessManager())) {
         return;
     }
-    if (!_account->credentials()->ready()) {
+    if (_refreshInProgress || !_account->credentials()->ready()) {
         return;
     }
     // TODO: leak the job until we fixed the onwership https://github.com/owncloud/client/issues/11203
+    _refreshInProgress = true;
     auto drivesJob = new Drives(_account->sharedFromThis(), nullptr);
     drivesJob->setTimeout(refreshTimeoutC);
     connect(drivesJob, &Drives::finishedSignal, this, [drivesJob, this] {
         drivesJob->deleteLater();
-        if (drivesJob->httpStatusCode() == 200) {
+        _hasCompleteDriveList =
+            drivesJob->httpStatusCode() == 200 && drivesJob->parseError().error == QJsonParseError::NoError && Drives::isCompleteList(drivesJob->data());
+        if (drivesJob->httpStatusCode() == 200 && drivesJob->data().value(QStringLiteral("value")).isArray()) {
             auto oldKeys = _spacesMap.keys();
             for (const auto &dr : drivesJob->drives()) {
+                if (dr.getId().isEmpty() || dr.getRoot().getId().isEmpty() || dr.getRoot().getWebDavUrl().isEmpty()) {
+                    continue;
+                }
                 auto *space = this->space(dr.getId());
                 oldKeys.removeAll(dr.getId());
                 if (!space) {
@@ -73,16 +79,19 @@ void SpacesManager::refresh()
                 }
                 Q_EMIT spaceChanged(space);
             }
-            for (const QString &id : oldKeys) {
-                auto *oldSpace = _spacesMap.take(id);
-                oldSpace->deleteLater();
+            if (_hasCompleteDriveList) {
+                for (const QString &id : oldKeys) {
+                    _spacesMap.take(id)->deleteLater();
+                }
             }
             if (!_ready) {
                 _ready = true;
                 Q_EMIT ready();
             }
         }
+        Q_EMIT driveListChecked(_hasCompleteDriveList);
         Q_EMIT updated();
+        _refreshInProgress = false;
         _refreshTimer->start();
     });
     _refreshTimer->stop();

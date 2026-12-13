@@ -26,11 +26,11 @@
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
-#include <QHash>
 #include <QJsonObject>
 #include <QLoggingCategory>
 #include <QPointer>
 #include <QRegularExpression>
+#include <QSet>
 #include <QTimer>
 #include <QUrl>
 
@@ -79,19 +79,6 @@ namespace {
         return VfsPluginManager::instance().bestAvailableVfsMode() != Vfs::Mode::Off;
     }
 
-    /// сколько обновлений списка разделов подряд раздела папки нет у движка (путь папки → счётчик)
-    QHash<QString, int> &missingCounts()
-    {
-        static QHash<QString, int> counts;
-        return counts;
-    }
-
-    /// «общие» (открытые человеку папки) не отключаем никогда — их набор меняется сам
-    bool isSharesFolder(Folder *folder)
-    {
-        return QUrl::fromPercentEncoding(folder->webDavUrl().toString().toUtf8()).contains(sharesIdC);
-    }
-
     /// есть ли в папке что-то, кроме незагруженных заглушек (скачанные или созданные на компьютере файлы)
     bool hasLocalContent(Folder *folder)
     {
@@ -110,40 +97,49 @@ namespace {
     }
 }
 
-static bool disconnectGoneSpaces(const AccountStatePtr &accountState)
+static bool disconnectGoneSpaces(const AccountStatePtr &accountState, QSet<QString> &previouslyMissing)
 {
-    if (!accountState->isConnected()) {
-        return false;
-    }
     auto *spacesManager = accountState->account()->spacesManager();
     const auto spaces = spacesManager->spaces();
-    // в ответе движка нет ни одного раздела — похоже на сбой, ничего не трогаем
-    if (std::none_of(spaces.cbegin(), spaces.cend(), [](const GraphApi::Space *s) { return !s->disabled() && s->drive().getDriveType() == "project"_L1; })) {
+    const bool hasProjects =
+        std::any_of(spaces.cbegin(), spaces.cend(), [](const GraphApi::Space *s) { return !s->disabled() && s->drive().getDriveType() == "project"_L1; });
+    const auto *shares = spacesManager->space(sharesIdC);
+    const bool sharesOnly = !hasProjects && shares && !shares->disabled();
+    if (!hasProjects && !sharesOnly) {
+        previouslyMissing.clear();
         return false;
     }
 
     QVector<Folder *> gone;
+    QSet<QString> missing;
     int ours = 0;
     for (Folder *f : FolderMan::instance()->folders()) {
-        if (f->accountState() != accountState || isSharesFolder(f)) {
+        if (f->accountState() != accountState || f->spaceId().isEmpty() || f->spaceId() == sharesIdC) {
             continue;
+        }
+        if (sharesOnly) {
+            const auto relative = QDir(accountState->account()->defaultSyncRoot()).relativeFilePath(f->path());
+            if (QDir::isAbsolutePath(relative) || relative == ".."_L1 || relative.startsWith("../"_L1)) {
+                continue;
+            }
         }
         ++ours;
         const auto *space = f->space();
-        if (space && !space->disabled()) {
-            missingCounts().remove(f->path());
+        if (space && (sharesOnly || !space->disabled())) {
             continue;
         }
         // раздела нет в двух обновлениях подряд (~30–60 с) — не случайный сбой ответа
-        if (++missingCounts()[f->path()] >= 2) {
+        missing.insert(f->path());
+        if (previouslyMissing.contains(f->path())) {
             gone.append(f);
         }
     }
+    previouslyMissing = std::move(missing);
     if (gone.isEmpty()) {
         return false;
     }
     // больше половины папок разом — похоже на сбой, а не на снятые доступы
-    if (gone.size() * 2 > ours) {
+    if (!sharesOnly && gone.size() * 2 > ours) {
         qCWarning(lcRagradSpaces) << u"пропало слишком много разделов сразу, папки не отключаю:" << gone.size() << u"из" << ours;
         return false;
     }
@@ -151,8 +147,8 @@ static bool disconnectGoneSpaces(const AccountStatePtr &accountState)
     for (Folder *f : std::as_const(gone)) {
         const QString path = f->path();
         const QString name = f->displayName();
-        const bool keepLocal = !f->isReady() || hasLocalContent(f);
-        missingCounts().remove(path);
+        const bool keepLocal = sharesOnly || !f->isReady() || hasLocalContent(f);
+        previouslyMissing.remove(path);
         qCInfo(lcRagradSpaces) << u"раздел больше недоступен, отключаю папку" << name << path;
         FolderMan::instance()->removeFolder(f);
         if (keepLocal) {
@@ -171,7 +167,7 @@ static bool disconnectGoneSpaces(const AccountStatePtr &accountState)
 bool connectSpaces(const AccountStatePtr &accountState, bool useVfs)
 {
     const auto account = accountState->account();
-    if (!account->hasDefaultSyncRoot()) {
+    if (!account->hasDefaultSyncRoot() || !account->spacesManager()->hasCompleteDriveList()) {
         return false;
     }
     const QString root = account->defaultSyncRoot();
@@ -220,19 +216,26 @@ void watchSpaces(const AccountStatePtr &accountState)
 {
     auto *spacesManager = accountState->account()->spacesManager();
     // AccountStatePtr — QPointer: обнулится сам, если аккаунт удалят
-    QObject::connect(spacesManager, &GraphApi::SpacesManager::updated, accountState.data(), [accountState] {
-        if (!accountState || accountState->isSettingUp() || !accountState->account()->hasDefaultSyncRoot()) {
-            return;
-        }
-        // 4.0.3: раздел, который человеку больше недоступен (доступ к нему сняли), — отключить, а не показывать ошибку
-        bool changed = disconnectGoneSpaces(accountState);
-        if (connectSpaces(accountState, useVfsByDefault())) {
-            changed = true;
-        }
-        if (changed) {
-            FolderMan::instance()->scheduleAllFolders();
-        }
-    });
+    QObject::connect(
+        spacesManager, &GraphApi::SpacesManager::driveListChecked, accountState.data(), [accountState, missing = QSet<QString>{}](bool complete) mutable {
+            if (!accountState || accountState->isSignedOut() || accountState->isSettingUp() || !accountState->account()->hasDefaultSyncRoot()) {
+                missing.clear();
+                return;
+            }
+            // 4.0.3: раздел, который человеку больше недоступен (доступ к нему сняли), — отключить, а не показывать ошибку
+            bool changed = false;
+            if (complete && accountState->isConnected()) {
+                changed = disconnectGoneSpaces(accountState, missing);
+            } else {
+                missing.clear();
+            }
+            if (complete && connectSpaces(accountState, useVfsByDefault())) {
+                changed = true;
+            }
+            if (changed) {
+                FolderMan::instance()->scheduleAllFolders();
+            }
+        });
 }
 
 void clearFolderLabel(const QString &path)

@@ -28,7 +28,7 @@ namespace OCC::Wizard {
 /**
  * This class contains the UI-specific code. It hides the complexity from the controller, and provides a high-level API.
  */
-class SetupWizardWidget : public QWidget
+class OPENCLOUD_GUI_EXPORT SetupWizardWidget : public QWidget
 {
     Q_OBJECT
 
@@ -52,6 +52,7 @@ public:
     void showErrorMessage(const QString &errorMessage);
 
     void disableNextButton();
+    void setSwitchingAccount() { _switchingAccount = true; }
 
 Q_SIGNALS:
     void navigationEntryClicked(SetupWizardState clickedState);
@@ -84,5 +85,6 @@ private:
     AbstractSetupWizardPage *_currentPage = nullptr;
     // during a transition, the event filter must be disabled
     bool _transitioning = false;
+    bool _switchingAccount = false;
 };
 }

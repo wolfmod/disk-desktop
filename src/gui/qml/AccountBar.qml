@@ -37,6 +37,8 @@ Pane {
 
     readonly property AccountState accountState: AccountManager.accounts.length > 0 ? AccountManager.accounts[0] : null
 
+    readonly property bool signedOut: Qt.platform.os === "windows" && bar.accountState !== null && bar.accountState.state === AccountState.SignedOut
+
     function goHome() {
         if (accountState) {
             settingsDialog.currentAccount = accountState.account;
@@ -192,6 +194,7 @@ Pane {
 
         NavTab {
             id: logButton
+            visible: !bar.signedOut
             glyph: ""
             text: qsTr("Активность")
             active: settingsDialog.currentPage === SettingsDialog.Activity
@@ -232,7 +235,7 @@ Pane {
         // сотрудник: аватар, имя и адрес Диска; по нажатию — меню
         AbstractButton {
             id: userChip
-            visible: bar.accountState !== null
+            visible: bar.accountState !== null && !bar.signedOut
             Layout.leftMargin: 8
             hoverEnabled: true
             focusPolicy: Qt.StrongFocus
@@ -262,7 +265,7 @@ Pane {
                     Image {
                         id: avatarImage
                         anchors.fill: parent
-                        visible: bar.accountState !== null && bar.accountState.account.hasAvatar
+                        visible: bar.accountState !== null && !bar.signedOut && bar.accountState.account.hasAvatar
                         source: visible ? OCUtils.avatarPath(bar.accountState.account.uid, true) : ""
                         sourceSize: Qt.size(64, 64)
                         cache: false
@@ -337,6 +340,12 @@ Pane {
                     onTriggered: accountMenu.accountSettings().slotToggleSignInState()
                 }
                 MenuItem {
+                    visible: Qt.platform.os === "windows"
+                    height: visible ? implicitHeight : 0
+                    text: qsTr("Сменить аккаунт")
+                    onTriggered: accountMenu.accountSettings().slotSwitchAccount()
+                }
+                MenuItem {
                     text: qsTr("Переподключиться")
                     visible: enabled
                     height: visible ? implicitHeight : 0
@@ -345,6 +354,8 @@ Pane {
                 }
                 MenuSeparator {}
                 MenuItem {
+                    visible: Qt.platform.os !== "windows"
+                    height: visible ? implicitHeight : 0
                     text: qsTr("Отключить этот компьютер")
                     onTriggered: accountMenu.accountSettings().slotDeleteAccount()
                 }

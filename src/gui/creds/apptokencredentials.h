@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include "gui/opencloudguilib.h"
 #include "libsync/creds/abstractcredentials.h"
 
 #include <QPointer>
@@ -30,14 +31,13 @@ class AccountModalWidget;
  * Ключ выдаётся на год; за 30 дней до конца срока клиент сам выпускает новый, входя действующим
  * (checkRenewal). Если сервер ключ не принял (отозван, сотрудник отключён) — окно повторного входа (restartOauth).
  */
-class AppTokenCredentials : public AbstractCredentials
+class OPENCLOUD_GUI_EXPORT AppTokenCredentials : public AbstractCredentials
 {
     Q_OBJECT
     friend class AppTokenAccessManager;
 
 public:
-    AppTokenCredentials() = default;
-    AppTokenCredentials(const QString &userName, const QString &token, const QString &label);
+    explicit AppTokenCredentials(const QString &userName = {}, const QString &token = {}, const QString &label = {});
 
     AccessManager *createAM() const override;
     bool ready() const override;
@@ -48,6 +48,7 @@ public:
     void invalidateToken() override;
     void forgetSensitiveData() override;
 
+    bool resumeFrom(const AppTokenCredentials &login);
     QString userName() const { return _userName; }
 
 private:
@@ -57,6 +58,7 @@ private:
     void createRenewedToken();
     void finishRenewal(const QString &newToken, const QString &newLabel);
 
+    // The connection retains its owner after the device key is revoked.
     QString _userName;
     QString _token;
     QString _label;

@@ -42,6 +42,7 @@ namespace GraphApi {
         QVector<Space *> spaces() const;
 
         Account *account() const;
+        bool hasCompleteDriveList() const { return _hasCompleteDriveList; }
 
         /**
          * Only relevant during bootstraping or when disconnected
@@ -51,6 +52,7 @@ namespace GraphApi {
     Q_SIGNALS:
         void spaceChanged(Space *space) const;
         void updated();
+        void driveListChecked(bool complete);
         void ready() const;
 
     private:
@@ -60,6 +62,8 @@ namespace GraphApi {
         QTimer *_refreshTimer;
         QMap<QString, Space *> _spacesMap;
         bool _ready = false;
+        bool _hasCompleteDriveList = false;
+        bool _refreshInProgress = false;
     };
 
 }

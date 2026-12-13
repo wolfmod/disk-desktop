@@ -5,6 +5,7 @@
 #pragma once
 
 #include "common/plugin.h"
+#include "libsync/vfs/accountswitchdetach.h"
 #include "libsync/vfs/hydrationjob.h"
 #include "libsync/vfs/vfs.h"
 #include "plugins/vfs/cfapi/cfapiwrapper.h"
@@ -32,9 +33,10 @@ private:
     CfApiWrapper::CallBackContext _context;
 };
 
-class VfsCfApi : public Vfs
+class VfsCfApi : public Vfs, public AccountSwitchDetach
 {
     Q_OBJECT
+    Q_INTERFACES(OCC::AccountSwitchDetach)
 
 public:
     explicit VfsCfApi(QObject *parent = nullptr);
@@ -44,6 +46,7 @@ public:
 
     void stop() override;
     void unregisterFolder() override;
+    QString detachForAccountSwitch(const DetachRunner &run) override;
 
     bool socketApiPinStateActionsShown() const override;
 
@@ -72,6 +75,7 @@ protected:
 private:
     QMap<uint64_t, CfApiHydrationJob *> _hydrationJobs;
     CF_CONNECTION_KEY _connectionKey = {};
+    bool _detachedForSwitch = false;
     friend class CfApiWrapper::HydrationDevice;
 };
 

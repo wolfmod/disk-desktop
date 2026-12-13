@@ -132,7 +132,7 @@ public:
      * Attempt to build an account from the previously entered information.
      * @return built account or null if information is still missing
      */
-    AccountPtr build() const;
+    AccountPtr build(bool persist = true) const;
 
     void setWebFingerInstances(const QVector<QUrl> &instancesList);
     QVector<QUrl> webFingerInstances() const;

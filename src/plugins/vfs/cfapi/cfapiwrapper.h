@@ -91,6 +91,8 @@ namespace CfApiWrapper {
     void registerSyncRoot(const VfsSetupParams &params, const std::function<void(QString)> &callback);
     // void unregisterSyncRootShellExtensions(const QString &providerName, const QString &folderAlias, const QString &accountDisplayName);
     Result<void, QString> unregisterSyncRoot(const VfsSetupParams &params);
+    QString syncRootIdForSwitch(const VfsSetupParams &params);
+    QString unregisterForSwitch(const QString &id);
     // Disk Ra Grad 4.0.11: "has a public link" mark (chain icon) in the Explorer Status column - cfapi custom state
     void setRagradLinkMark(const QString &path, bool isDir, bool on);
 

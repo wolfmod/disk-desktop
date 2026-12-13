@@ -80,6 +80,7 @@ public:
      * Delete the AccountState
      */
     void deleteAccount(AccountStatePtr account);
+    AccountStatePtr replaceSignedOutAccount(AccountStatePtr previous, const AccountPtr &next);
 
 
     /**
@@ -94,6 +95,7 @@ public:
     QStringList accountNames() const;
 
 private:
+    bool writeAccounts();
     // expose raw pointers to qml
     QList<AccountState *> accountsRaw() const;
 

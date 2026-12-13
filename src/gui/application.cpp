@@ -15,6 +15,7 @@
  */
 
 #include "application.h"
+#include <QtCore/qscopeguard.h>
 
 #include "account.h"
 #include "accountmanager.h"
@@ -47,7 +48,10 @@
 #endif
 
 #if defined(Q_OS_WIN)
+#include "gui/creds/apptokencredentials.h"
 #include "gui/navigationpanehelper.h"
+#include "gui/ragradaccountswitch.h"
+#include <QMessageBox>
 #include <qt_windows.h>
 #endif
 
@@ -216,12 +220,14 @@ void Application::slotCleanup()
     AccountManager::instance()->shutdown();
 }
 
-AccountStatePtr Application::addNewAccount(AccountPtr newAccount)
+AccountStatePtr Application::addNewAccount(AccountPtr newAccount, AccountStatePtr previous)
 {
     auto *accountMan = AccountManager::instance();
 
     // first things first: we need to add the new account
-    auto accountStatePtr = accountMan->addAccount(newAccount);
+    auto accountStatePtr = previous ? accountMan->replaceSignedOutAccount(previous, newAccount) : accountMan->addAccount(newAccount);
+    if (!accountStatePtr)
+        return {};
 
     // if one account is configured: enable autostart
     bool shouldSetAutoStart = (accountMan->accounts().size() == 1);
@@ -282,18 +288,65 @@ SystemNotificationManager *Application::systemNotificationManager() const
     return _systemNotificationManager;
 }
 
-void Application::runNewAccountWizard()
+void Application::runNewAccountWizard(AccountStatePtr previous)
 {
+    if (_wizardOpen)
+        return;
+#ifdef Q_OS_WIN
+    if (!previous) {
+        const auto accounts = AccountManager::instance()->accounts();
+        if (accounts.size() == 1 && accounts.first()->isSignedOut())
+            previous = accounts.first();
+    }
+#endif
+    const bool switching = bool(previous);
+    _wizardOpen = true;
     // passing the settings dialog as parent makes sure the wizard will be shown above it
     // as the settingsDialog's lifetime spans across the entire application but the dialog will live much shorter,
     // we have to clean it up manually when finished() is emitted
-    auto *wizardController = new Wizard::SetupWizardController(this->settingsDialog());
+    auto *wizardController = new Wizard::SetupWizardController(this->settingsDialog(), switching);
 
     // while the wizard is shown, new syncs are disabled
     FolderMan::instance()->setSyncEnabled(false);
 
-    connect(
-        wizardController, &Wizard::SetupWizardController::finished, this, [wizardController, this](const AccountPtr &newAccount, Wizard::SyncMode syncMode) {
+    connect(wizardController, &Wizard::SetupWizardController::finished, this,
+        [wizardController, previous, switching, this](const AccountPtr &newAccount, Wizard::SyncMode syncMode) {
+            disconnect(wizardController, nullptr, this, nullptr);
+            const auto closeWizard = qScopeGuard([this] { _wizardOpen = false; });
+            wizardController->window()->setEnabled(false);
+#ifdef Q_OS_WIN
+            if (newAccount && switching) {
+                bool proceed = false;
+                const auto fresh = qobject_cast<AppTokenCredentials *>(newAccount->credentials());
+                const auto old = previous ? qobject_cast<AppTokenCredentials *>(previous->account()->credentials()) : nullptr;
+                if (old && fresh && fresh->ready() && previous->account()->url() == newAccount->url()) {
+                    if (!previous->isSignedOut() && old->userName() == fresh->userName()) {
+                        fresh->forgetSensitiveData();
+                        Ragrad::finishAccountSwitch(previous->account()->uuid());
+                    } else if (previous->isSignedOut() && old->userName() == fresh->userName() && !Ragrad::cleanupInProgress(previous)
+                        && old->resumeFrom(*fresh)) {
+                        Ragrad::finishAccountSwitch(previous->account()->uuid());
+                        previous->signIn();
+                        Q_EMIT old->fetched();
+                        FolderMan::instance()->scheduleAllFolders();
+                    } else if (Ragrad::clearAccountCopies(previous, _settingsDialog, true)) {
+                        fresh->persist();
+                        proceed = true;
+                    } else {
+                        fresh->forgetSensitiveData();
+                    }
+                } else {
+                    if (fresh)
+                        fresh->forgetSensitiveData();
+                    QMessageBox::warning(_settingsDialog, tr("Смена аккаунта"), tr("Не удалось подтвердить прежнее подключение к этому серверу."));
+                }
+                if (!proceed) {
+                    FolderMan::instance()->setSyncEnabled(true);
+                    wizardController->deleteLater();
+                    return;
+                }
+            }
+#endif
             // note: while the wizard is shown, we disable the folder synchronization
             // previously we could perform this just here, but now we have to postpone this depending on whether selective sync was chosen
             // see also #9497
@@ -302,7 +355,18 @@ void Application::runNewAccountWizard()
             // the wizard controller signalizes this by passing a null pointer
             if (!newAccount.isNull()) {
                 // finally, call the slot that finalizes the setup
-                auto accountStatePtr = ocApp()->addNewAccount(newAccount);
+                auto accountStatePtr = ocApp()->addNewAccount(newAccount, previous);
+                if (!accountStatePtr) {
+                    newAccount->credentials()->forgetSensitiveData();
+                    QMessageBox::warning(_settingsDialog, tr("Смена аккаунта"), tr("Не удалось сохранить новое подключение. Повторите вход."));
+                    FolderMan::instance()->setSyncEnabled(true);
+                    wizardController->deleteLater();
+                    return;
+                }
+#ifdef Q_OS_WIN
+                if (previous)
+                    Ragrad::finishAccountSwitch(previous->account()->uuid());
+#endif
                 accountStatePtr->setSettingUp(true);
 
                 _settingsDialog->setCurrentAccount(accountStatePtr->account().data());
@@ -371,6 +435,10 @@ void Application::runNewAccountWizard()
                 });
                 fetchServerSettings->start();
             } else {
+#ifdef Q_OS_WIN
+                if (previous && !previous->isSignedOut())
+                    Ragrad::finishAccountSwitch(previous->account()->uuid());
+#endif
                 FolderMan::instance()->setSyncEnabled(true);
             }
 

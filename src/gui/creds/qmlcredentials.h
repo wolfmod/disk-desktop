@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include "gui/opencloudguilib.h"
 #include "libsync/creds/oauth.h"
 
 #include <QtQmlIntegration/QtQmlIntegration>
@@ -22,7 +23,7 @@ class QNetworkAccessManager;
 
 namespace OCC {
 
-class QmlCredentials : public QObject
+class OPENCLOUD_GUI_EXPORT QmlCredentials : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(QUrl host MEMBER _host CONSTANT FINAL)
@@ -92,23 +93,27 @@ class AppTokenLogin;
  * userName пустой — мастер (вводится телефон, почта или логин);
  * задан — повторный вход, спрашивается только пароль.
  */
-class QmlAppTokenCredentials : public QmlCredentials
+class OPENCLOUD_GUI_EXPORT QmlAppTokenCredentials : public QmlCredentials
 {
     Q_OBJECT
     Q_PROPERTY(QString userName MEMBER _userName CONSTANT FINAL)
+    Q_PROPERTY(bool requiresReconnect READ requiresReconnect CONSTANT FINAL)
     Q_PROPERTY(QString errorMessage READ errorMessage NOTIFY errorMessageChanged FINAL)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged FINAL)
     QML_ELEMENT
     QML_UNCREATABLE("C++ only")
 
 public:
-    QmlAppTokenCredentials(QNetworkAccessManager *nam, const QUrl &host, const QString &displayName, const QString &userName = {}, QObject *parent = nullptr);
+    QmlAppTokenCredentials(QNetworkAccessManager *nam, const QUrl &host, const QString &displayName, const QString &userName = {},
+        bool existingConnection = false, QObject *parent = nullptr);
 
     Q_INVOKABLE void login(const QString &login, const QString &password);
 
     bool isReady() const override;
     QString errorMessage() const;
     bool busy() const;
+    bool requiresReconnect() const;
+    void reportAccountMismatch();
 
 Q_SIGNALS:
     void loggedIn(const QString &userName, const QString &token, const QString &label);
@@ -122,6 +127,7 @@ private:
     AppTokenLogin *_login;
     QString _userName;
     QString _errorMessage;
+    const bool _requiresReconnect;
     bool _busy = false;
 };
 }

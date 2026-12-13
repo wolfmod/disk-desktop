@@ -307,6 +307,13 @@ Pane {
                 Layout.bottomMargin: 20
                 title: qsTr("О программе")
 
+                LinkRow {
+                    visible: Qt.platform.os === "windows" && page.settings.accountConnected
+                    text: qsTr("Отключить этот компьютер")
+                    hint: qsTr("Завершить синхронизацию на этом устройстве.")
+                    onClicked: page.settings.disconnectComputer()
+                }
+
                 RowLayout {
                     Layout.fillWidth: true
                     Layout.margins: 16

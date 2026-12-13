@@ -62,7 +62,7 @@ AppTokenLogin::AppTokenLogin(QNetworkAccessManager *nam, const QUrl &serverUrl, 
 
 QString AppTokenLogin::makeLabel()
 {
-    return tr("Диск для Windows, %1, вход %2").arg(QSysInfo::machineHostName(), QDateTime::currentDateTime().toString(u"dd.MM.yyyy HH:mm"_s));
+    return tr("Диск для Windows, %1, вход %2").arg(QSysInfo::machineHostName(), QDateTime::currentDateTime().toString(u"dd.MM.yyyy HH:mm:ss.zzz"_s));
 }
 
 QNetworkReply *AppTokenLogin::post(const QString &path, const QByteArray &body, const QByteArray &authorization)

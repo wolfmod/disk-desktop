@@ -74,6 +74,11 @@ opencloud_add_test(LongPath)
 opencloud_add_test(FolderMan)
 
 opencloud_add_test(OAuth)
+opencloud_add_test(AppTokenReauthentication)
+if(WIN32)
+    opencloud_add_test(AccountSwitch)
+    target_link_libraries(testaccountswitch CldApi)
+endif()
 
 configure_file(test_journal.db "${PROJECT_BINARY_DIR}/bin/test_journal.db" COPYONLY)
 

@@ -31,14 +31,14 @@ namespace OCC::Ragrad {
  *   как папка «Объекты» (внутри его открытые папки объектов), участнику «Объектов» — как «Открытые мне».
  * Уже подключённые разделы не трогаются. Возвращает true, если подключён хотя бы один новый раздел.
  */
-bool connectSpaces(const AccountStatePtr &accountState, bool useVfs);
+OPENCLOUD_GUI_EXPORT bool connectSpaces(const AccountStatePtr &accountState, bool useVfs);
 
 /**
  * Подключать новые разделы сами, когда сервер сообщит о них (список обновляется каждые 30 с):
  * сотруднику дали доступ — папка появляется без действий с его стороны.
  * Работает только для аккаунтов с общей папкой (defaultSyncRoot) и не во время первичной настройки.
  */
-void watchSpaces(const AccountStatePtr &accountState);
+OPENCLOUD_GUI_EXPORT void watchSpaces(const AccountStatePtr &accountState);
 
 /**
  * Снять с бывшей общей папки подпись и значок Диска (Desktop.ini + системный атрибут) — при «Отключить этот

@@ -16,6 +16,9 @@
 
 #include "account.h"
 
+#include <QJsonArray>
+#include <QSet>
+
 #include <OAICollection_of_drives.h>
 #include <OAIDrive.h>
 
@@ -35,6 +38,35 @@ Drives::Drives(const AccountPtr &account, QObject *parent)
 }
 
 Drives::~Drives() { }
+
+bool Drives::isCompleteList(const QJsonObject &response)
+{
+    if (!response.value("value"_L1).isArray() || response.contains("@odata.nextLink"_L1)) {
+        return false;
+    }
+    const auto entries = response.value("value"_L1).toArray();
+    const auto count = response.value("@odata.count"_L1);
+    if (!count.isUndefined() && count.toInt(-1) != entries.size()) {
+        return false;
+    }
+    QSet<QString> ids;
+    for (const auto &entry : entries) {
+        const auto drive = entry.toObject();
+        const auto id = drive.value("id"_L1).toString();
+        const auto type = drive.value("driveType"_L1).toString();
+        if (id.isEmpty() || type.isEmpty() || ids.contains(id)) {
+            return false;
+        }
+        ids.insert(id);
+        if (type != mountpointC) {
+            const auto root = drive.value("root"_L1).toObject();
+            if (root.value("id"_L1).toString().isEmpty() || root.value("webDavUrl"_L1).toString().isEmpty()) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
 
 const QList<OpenAPI::OAIDrive> &Drives::drives() const
 {

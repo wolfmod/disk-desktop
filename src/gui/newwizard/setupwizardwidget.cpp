@@ -49,6 +49,10 @@ SetupWizardWidget::SetupWizardWidget(SettingsDialog *parent)
     slotHideErrorMessageWidget();
 
     connect(_ui->cancelButton, &QPushButton::clicked, this, [this] {
+        if (_switchingAccount) {
+            Q_EMIT rejected();
+            return;
+        }
         auto messageBox = new FontIconMessageBox({Resources::FontIcon::DefaultGlyphes::Warning}, tr("Cancel Setup"),
             tr("Do you really want to cancel the account setup?"), QMessageBox::Yes | QMessageBox::No, ocApp()->settingsDialog());
         messageBox->setAttribute(Qt::WA_DeleteOnClose);

@@ -127,10 +127,20 @@ void AppTokenCredentials::fetchFromKeychain()
     connect(job, &CredentialJob::finished, this, [job, this] {
         if (job->error() == QKeychain::NoError) {
             const auto data = job->data().toMap();
-            _userName = data.value(u"user"_s).toString();
-            _token = data.value(u"token"_s).toString();
-            _label = data.value(u"label"_s).toString();
-            _ready = !_userName.isEmpty() && !_token.isEmpty();
+            const auto storedUser = data.value(u"user"_s).toString();
+            const auto storedToken = data.value(u"token"_s).toString();
+            _ready = !storedUser.isEmpty() && !storedToken.isEmpty() && (_userName.isEmpty() || _userName == storedUser);
+            if (_ready) {
+                const bool saveUser = _userName.isEmpty();
+                _userName = storedUser;
+                _token = storedToken;
+                _label = data.value(u"label"_s).toString();
+                if (saveUser) {
+                    Q_EMIT _account->wantsAccountSaved(_account);
+                }
+            } else if (!_userName.isEmpty() && !storedUser.isEmpty() && _userName != storedUser) {
+                qCWarning(lcAppTokenCredentials) << u"ignoring a device key for a different account";
+            }
         } else {
             qCWarning(lcAppTokenCredentials) << u"device key not found in keychain:" << job->errorString();
             _ready = false;
@@ -149,7 +159,7 @@ void AppTokenCredentials::restartOauth()
         return;
     }
     qCInfo(lcAppTokenCredentials) << u"asking the user to log in again";
-    auto *qmlCredentials = new QmlAppTokenCredentials(_account->accessManager(), _account->url(), _account->davDisplayName(), _userName);
+    auto *qmlCredentials = new QmlAppTokenCredentials(_account->accessManager(), _account->url(), _account->davDisplayName(), _userName, true);
     _modalWidget = new AccountModalWidget(
         tr("Требуется вход"), QUrl(u"qrc:/qt/qml/eu/OpenCloud/gui/qml/credentials/AppTokenCredentials.qml"_s), qmlCredentials, ocApp()->settingsDialog());
 
@@ -158,21 +168,39 @@ void AppTokenCredentials::restartOauth()
         _modalWidget.clear();
         Q_EMIT requestLogout();
     });
-    connect(qmlCredentials, &QmlAppTokenCredentials::loggedIn, this, [this](const QString &userName, const QString &token, const QString &label) {
-        _userName = userName;
-        _token = token;
-        _label = label;
-        _ready = true;
-        persist();
-        scheduleRenewal();
-        if (_modalWidget) {
-            _modalWidget->accept();
-            _modalWidget.clear();
-        }
-        Q_EMIT fetched();
-    });
+    connect(
+        qmlCredentials, &QmlAppTokenCredentials::loggedIn, this, [this, qmlCredentials](const QString &userName, const QString &token, const QString &label) {
+            if (_userName.isEmpty() || _userName != userName) {
+                qCWarning(lcAppTokenCredentials) << u"refusing to change the user of an existing connection";
+                qmlCredentials->reportAccountMismatch();
+                revokeOnServer(userName, token, label);
+                return;
+            }
+            _token = token;
+            _label = label;
+            _ready = true;
+            persist();
+            scheduleRenewal();
+            if (_modalWidget) {
+                _modalWidget->accept();
+                _modalWidget.clear();
+            }
+            Q_EMIT fetched();
+        });
 
     ocApp()->settingsDialog()->accountSettings(_account)->addModalWidget(_modalWidget);
+}
+
+bool AppTokenCredentials::resumeFrom(const AppTokenCredentials &login)
+{
+    if (_userName.isEmpty() || _userName != login._userName || !login.ready())
+        return false;
+    _token = login._token;
+    _label = login._label;
+    _ready = true;
+    persist();
+    scheduleRenewal();
+    return true;
 }
 
 void AppTokenCredentials::persist()

@@ -1,0 +1,58 @@
+{
+  "value": [
+    {
+      "id": "anon0001$anon0002",
+      "driveType": "project",
+      "name": "zz_drive_1",
+      "root": {
+        "id": "anon0001$anon0002",
+        "webDavUrl": "https://fixture.invalid/dav/1"
+      }
+    },
+    {
+      "id": "anon0001$anon0003",
+      "driveType": "personal",
+      "name": "zz_drive_2",
+      "root": {
+        "id": "anon0001$anon0003",
+        "webDavUrl": "https://fixture.invalid/dav/2"
+      }
+    },
+    {
+      "id": "anon0001$anon0004",
+      "driveType": "project",
+      "name": "zz_drive_3",
+      "root": {
+        "id": "anon0001$anon0004",
+        "webDavUrl": "https://fixture.invalid/dav/3"
+      }
+    },
+    {
+      "id": "anon0001$anon0005",
+      "driveType": "project",
+      "name": "zz_drive_4",
+      "root": {
+        "id": "anon0001$anon0005",
+        "webDavUrl": "https://fixture.invalid/dav/4"
+      }
+    },
+    {
+      "id": "a0ca6a90-a365-4782-871e-d44447bbc668$a0ca6a90-a365-4782-871e-d44447bbc668",
+      "driveType": "virtual",
+      "name": "zz_drive_5",
+      "root": {
+        "id": "a0ca6a90-a365-4782-871e-d44447bbc668$a0ca6a90-a365-4782-871e-d44447bbc668",
+        "webDavUrl": "https://fixture.invalid/dav/5"
+      }
+    },
+    {
+      "id": "anon0001$anon0006",
+      "driveType": "project",
+      "name": "zz_drive_6",
+      "root": {
+        "id": "anon0001$anon0006",
+        "webDavUrl": "https://fixture.invalid/dav/6"
+      }
+    }
+  ]
+}

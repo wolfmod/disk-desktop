@@ -47,7 +47,7 @@ QSet<Notification> Notification::getNotifications(JsonApiJob *job)
         for (const auto &notification : data) {
             const auto n = notification.toObject();
             notifications.insert({n.value(QLatin1String("subject")).toString(), n.value(QLatin1String("message")).toString(),
-                n.value(QLatin1String("notification_id")).toString()});
+                n.value(QLatin1String("notification_id")).toVariant().toString()});
         }
         return notifications;
     }

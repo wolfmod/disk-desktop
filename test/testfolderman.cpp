@@ -5,9 +5,16 @@
  *
  */
 
-#include <qglobal.h>
+#include "gui/ragradspaces.h"
+#include "libsync/graphapi/jobs/drives.h"
+#include "libsync/graphapi/spacesmanager.h"
+#include <QJsonDocument>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QtTest>
+#include <qglobal.h>
 
 #include "common/syncjournaldb.h"
 #include "common/syncjournalfilerecord.h"
@@ -33,6 +40,180 @@ class TestFolderMan: public QObject
 {
     Q_OBJECT
 private Q_SLOTS:
+    void testSharesOnlyReconciliation()
+    {
+        using namespace Qt::Literals::StringLiterals;
+        const auto sharesId = u"a0ca6a90-a365-4782-871e-d44447bbc668$a0ca6a90-a365-4782-871e-d44447bbc668"_s;
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const QUrl base(u"http://127.0.0.1:%1/"_s.arg(server.serverPort()));
+        const auto sharesUrl = base.resolved(QUrl("dav/shares"_L1));
+        const QJsonObject drive{{u"id"_s, sharesId}, {u"driveType"_s, u"virtual"_s}, {u"name"_s, u"Shares"_s},
+            {u"root"_s, QJsonObject{{u"id"_s, sharesId}, {u"webDavUrl"_s, sharesUrl.toString()}}}};
+        auto project = [&](const QString &id) {
+            return QJsonObject{{u"id"_s, id}, {u"driveType"_s, u"project"_s}, {u"name"_s, id},
+                {u"root"_s, QJsonObject{{u"id"_s, id}, {u"webDavUrl"_s, base.resolved(QUrl(id)).toString()}}}};
+        };
+        QJsonObject payload{{u"value"_s, QJsonArray{drive, project(u"old-project-one"_s), project(u"old-project-two"_s)}}};
+        int graphStatus = 200;
+        int deletes = 0;
+        connect(&server, &QTcpServer::newConnection, this, [&] {
+            auto *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+                if (!socket->peek(socket->bytesAvailable()).contains("\r\n\r\n")) {
+                    return;
+                }
+                const auto request = socket->readAll();
+                deletes += request.startsWith("DELETE ");
+                const bool graph = request.startsWith("GET /graph/v1.0/me/drives ");
+                if (!graph) {
+                    return; // unrelated startup requests stay pending during the graph fixture
+                }
+                const QByteArray body = QJsonDocument(payload).toJson();
+                socket->write((graphStatus == 200 ? QByteArray("HTTP/1.1 200 OK") : QByteArray("HTTP/1.1 503 Unavailable"))
+                    + "\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                socket->disconnectFromHost();
+            });
+        });
+
+        auto root = TestUtils::createTempDir();
+        QVERIFY(root.isValid());
+        auto state = TestUtils::createDummyAccount();
+        const auto account = state->account();
+        account->setUrl(base);
+        account->setDefaultSyncRoot(root.path());
+        auto *man = FolderMan::instance();
+        auto add = [&](const QString &id, const QString &folderName) {
+            const auto path = root.filePath(folderName);
+            if (!QDir().mkpath(path)) {
+                return static_cast<Folder *>(nullptr);
+            }
+            FolderDefinition def(account->uuid(), base.resolved(QUrl(u"dav/"_s + folderName)), id, folderName);
+            def.setLocalPath(path);
+            def.paused = true;
+            return man->addFolder(state.get(), def);
+        };
+        auto *keep = add(sharesId, u"shared"_s);
+        QVERIFY(keep);
+        QVERIFY(add(u"old-project-one"_s, u"old1"_s));
+        QVERIFY(add(u"old-project-two"_s, u"old2"_s));
+        QFile saved(root.filePath(u"old1/local.txt"_s));
+        QVERIFY(saved.open(QIODevice::WriteOnly));
+        QCOMPARE(saved.write("local-only"), 10);
+        saved.close();
+
+        QVERIFY(QMetaObject::invokeMethod(state.get(), "slotConnectionValidatorResult", Qt::DirectConnection,
+            Q_ARG(ConnectionValidator::Status, ConnectionValidator::Connected), Q_ARG(QStringList, QStringList{})));
+        QVERIFY(state->isConnected());
+        Ragrad::watchSpaces(state.get());
+        QSignalSpy checked(account->spacesManager(), &GraphApi::SpacesManager::driveListChecked);
+        auto *refreshTimer = account->spacesManager()->findChild<QTimer *>(QString(), Qt::FindDirectChildrenOnly);
+        QVERIFY(refreshTimer);
+        auto refresh = [&] {
+            checked.clear();
+            QMetaObject::invokeMethod(refreshTimer, "timeout", Qt::DirectConnection);
+            return checked.wait(3000);
+        };
+        // The first-login wizard can ask to connect spaces as soon as the manager emits ready.
+        const auto initialPayload = payload;
+        payload = QJsonObject{{u"value"_s, QJsonArray{project(u"initial-partial"_s)}}, {u"@odata.nextLink"_s, u"next"_s}};
+        bool initialReady = false;
+        connect(
+            account->spacesManager(), &GraphApi::SpacesManager::ready, this,
+            [&] {
+                initialReady = true;
+                QVERIFY(!Ragrad::connectSpaces(state.get(), false));
+            },
+            Qt::SingleShotConnection);
+        QVERIFY(refresh());
+        QVERIFY(initialReady);
+        QVERIFY(!checked.first().first().toBool());
+        QVERIFY(!QFileInfo::exists(root.filePath(u"initial-partial"_s)));
+        payload = initialPayload;
+        QVERIFY(refresh());
+        QCOMPARE(checked.first().first().toBool(), true);
+        QVERIFY(QFileInfo::exists(saved.fileName()));
+        QCOMPARE(man->folders().count(keep), 1);
+        const auto before = man->folders().size();
+        QCOMPARE(before, 3);
+        payload.insert("value"_L1, QJsonArray{drive});
+        QVERIFY(refresh());
+        QCOMPARE(man->folders().size(), before);
+        graphStatus = 503;
+        QVERIFY(refresh());
+        QCOMPARE(checked.first().first().toBool(), false);
+        graphStatus = 200;
+        QVERIFY(refresh());
+        QCOMPARE(man->folders().size(), before);
+        payload.insert("@odata.nextLink"_L1, "next"_L1.toString());
+        QVERIFY(refresh());
+        QCOMPARE(checked.first().first().toBool(), false);
+        payload.remove("@odata.nextLink"_L1);
+        QVERIFY(refresh());
+        QCOMPARE(man->folders().size(), before);
+        QVERIFY(refresh());
+        QCOMPARE(man->folders().size(), before - 2);
+        QVERIFY(man->folders().contains(keep));
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        QCOMPARE(saved.readAll(), QByteArray("local-only"));
+        QCOMPARE(deletes, 0);
+
+        QFile fixture(QFINDTESTDATA("data/ragrad-service-drives.json"));
+        QVERIFY(fixture.open(QIODevice::ReadOnly));
+        const auto captured = QJsonDocument::fromJson(fixture.readAll()).object();
+        QVERIFY(GraphApi::Drives::isCompleteList(captured));
+        QJsonArray replay;
+        int projectCount = 0;
+        for (const auto &entry : captured.value("value"_L1).toArray()) {
+            auto d = entry.toObject();
+            auto item = d.value("root"_L1).toObject();
+            QCOMPARE(item.value("id"_L1), d.value("id"_L1));
+            item.insert("webDavUrl"_L1, base.resolved(QUrl(d.value("name"_L1).toString())).toString());
+            d.insert("root"_L1, item);
+            replay.append(d);
+            if (d.value("driveType"_L1).toString() == "project"_L1) {
+                ++projectCount;
+            }
+        }
+        payload = captured;
+        payload.insert("value"_L1, replay);
+        QCOMPARE(projectCount, 4);
+        QVERIFY(refresh());
+        QCOMPARE(checked.first().first().toBool(), true);
+        QCOMPARE(man->folders().size(), 1 + projectCount);
+        for (const auto &entry : replay) {
+            const auto d = entry.toObject();
+            if (d.value("driveType"_L1).toString() == "project"_L1) {
+                auto *granted = account->spacesManager()->space(d.value("id"_L1).toString());
+                QVERIFY(granted);
+                QVERIFY(man->isSpaceSynced(granted));
+                QVERIFY(QFileInfo(root.filePath(d.value("name"_L1).toString())).isDir());
+            }
+        }
+        QVERIFY(refresh());
+        QCOMPARE(man->folders().size(), 1 + projectCount);
+
+        payload.insert("@odata.nextLink"_L1, "next"_L1.toString());
+        payload.insert("value"_L1, QJsonArray{project(u"page-grant"_s)});
+        QVERIFY(refresh());
+        QCOMPARE(checked.first().first().toBool(), false);
+        QCOMPARE(man->folders().size(), 1 + projectCount);
+        QVERIFY(!QFileInfo::exists(root.filePath(u"page-grant"_s)));
+        QVERIFY(man->folders().contains(keep));
+
+        replay.append(project(u"page-grant"_s));
+        payload = QJsonObject{{u"value"_s, replay}};
+        QVERIFY(refresh());
+        QVERIFY(checked.first().first().toBool());
+        QCOMPARE(man->folders().size(), 2 + projectCount);
+        QVERIFY(QFileInfo(root.filePath(u"page-grant"_s)).isDir());
+
+        // Disconnect immediately after the grant, before the new folder's queued VFS start.
+        state.reset();
+        QVERIFY(man->folders().isEmpty());
+        QVERIFY(QFileInfo::exists(saved.fileName()));
+    }
+
     void testCheckPathValidityForNewFolder()
     {
 #ifdef Q_OS_WIN

@@ -963,6 +963,31 @@ bool SyncJournalDb::getFileRecordsByFileId(const QByteArray &fileId, const std::
     return true;
 }
 
+bool SyncJournalDb::readFileRecordPage(const QString &afterPath, QVector<SyncJournalFileRecord> &records)
+{
+    QMutexLocker locker(&_mutex);
+    records.clear();
+    if (_metadataTableIsEmpty)
+        return true;
+    if (!checkConnect())
+        return false;
+    SqlQuery query(_db);
+    if (query.prepare(SyncJournalFileRecord::query() + QByteArrayLiteral(" WHERE path > ?1 ORDER BY path LIMIT 256")) != SQLITE_OK)
+        return false;
+    query.bindValue(1, afterPath.toUtf8());
+    if (!query.exec())
+        return false;
+    for (;;) {
+        const auto next = query.next();
+        if (!next.ok || !next.hasData)
+            return next.ok;
+        auto record = SyncJournalFileRecord::fromSqlQuery(query);
+        if (!record.isValid())
+            return false;
+        records.append(std::move(record));
+    }
+}
+
 bool SyncJournalDb::getFilesBelowPath(const QString &path, const std::function<void(const SyncJournalFileRecord &)> &rowCallback)
 {
     QMutexLocker locker(&_mutex);

@@ -60,6 +60,7 @@ public:
     SyncJournalFileRecord getFileRecord(const QString &filename);
     SyncJournalFileRecord getFileRecordByInode(quint64 inode);
     bool getFileRecordsByFileId(const QByteArray &fileId, const std::function<void(const SyncJournalFileRecord &)> &rowCallback);
+    bool readFileRecordPage(const QString &afterPath, QVector<SyncJournalFileRecord> &records);
     bool getFilesBelowPath(const QString &path, const std::function<void(const SyncJournalFileRecord &)> &rowCallback);
     bool listFilesInPath(const QString &path, const std::function<void(const SyncJournalFileRecord &)> &rowCallback);
     const QVector<SyncJournalFileRecord> getFileRecordsWithDirtyPlaceholders() const;

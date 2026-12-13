@@ -160,8 +160,33 @@ void VfsCfApi::stop()
     }
 }
 
+QString VfsCfApi::detachForAccountSwitch(const DetachRunner &run)
+{
+    if (_detachedForSwitch)
+        return {};
+    const auto id = cfapi::syncRootIdForSwitch(params());
+    if (id.isEmpty())
+        return tr("Не удалось определить подключение Windows.");
+    bool disconnected = false;
+    const auto error = run([key = _connectionKey, id, &disconnected]() mutable -> QString {
+        if (key.Internal) {
+            auto result = cfapi::disconnectSyncRoot(std::move(key));
+            if (!result)
+                return result.error();
+        }
+        disconnected = true;
+        return cfapi::unregisterForSwitch(id);
+    });
+    if (disconnected)
+        _connectionKey = {};
+    _detachedForSwitch = error.isEmpty();
+    return error;
+}
+
 void VfsCfApi::unregisterFolder()
 {
+    if (_detachedForSwitch)
+        return;
     const auto result = cfapi::unregisterSyncRoot(params());
     if (!result) {
         qCCritical(lcCfApi) << u"Unregistration failed for" << params().filesystemPath() << u":" << result.error();

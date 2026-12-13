@@ -101,6 +101,7 @@ protected Q_SLOTS:
     void showSelectiveSyncDialog(Folder *folder);
     void slotFolderWizardAccepted();
     void slotDeleteAccount();
+    void slotSwitchAccount();
     void slotToggleSignInState();
     void markNotificationsRead();
 
@@ -123,6 +124,8 @@ private:
     QString _connectionLabel;
     QChar _accountStateIconGlype;
 
+    quint64 _notificationGeneration = 0;
+    bool _hasNotificationBaseline = false;
     QSet<Notification> _notifications;
 
     QPointer<QWidget> _updateUrlDialog;

@@ -23,6 +23,15 @@ function(add_windows_version_info targetName)
         return()
     endif()
 
+    set(OC_RC_COMPANY "OpenCloud")
+    set(OC_RC_PRODUCT "OpenCloud Desktop")
+    set(OC_RC_STRING_BLOCK "040904E4")
+    if(targetName STREQUAL "opencloud")
+        set(OC_RC_COMPANY "Ра Град")
+        set(OC_RC_PRODUCT "Диск")
+        set(OC_RC_STRING_BLOCK "040904B0")
+    endif()
+
     set(OC_RC_OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/${targetName}-oc_rc_version.rc)
     configure_file(${_VERSION_SOURCE_DIR}/version.rc.in ${OC_RC_OUTPUT} @ONLY)
 

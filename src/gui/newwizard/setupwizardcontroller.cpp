@@ -53,10 +53,13 @@ namespace OCC::Wizard {
 
 Q_LOGGING_CATEGORY(lcSetupWizardController, "gui.setupwizard.controller")
 
-SetupWizardController::SetupWizardController(SettingsDialog *parent)
+SetupWizardController::SetupWizardController(SettingsDialog *parent, bool switching)
     : QObject(parent)
+    , _switching(switching)
     , _context(new SetupWizardContext(parent, this))
 {
+    if (_switching)
+        _context->window()->setSwitchingAccount();
     _context->window()->setNavigationEntries(getNavigationEntries());
 
     // we always switch to this state, even if the URL is overridden by the theme
@@ -162,7 +165,12 @@ void SetupWizardController::changeStateTo(SetupWizardState nextState, ChangeReas
                 if (fetchUserInfoJob->success()) {
                     auto result = fetchUserInfoJob->result().value<FetchUserInfoResult>();
                     _context->accountBuilder().setDisplayName(result.displayName());
-                    changeStateTo(SetupWizardState::AccountConfiguredState);
+                    if (_switching) {
+                        // The old root remains bound until the authenticated owner is known.
+                        Q_EMIT finished(_context->accountBuilder().build(false), SyncMode::UseVfs);
+                    } else {
+                        changeStateTo(SetupWizardState::AccountConfiguredState);
+                    }
                 } else if (fetchUserInfoJob->reply()->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 401) {
                     _context->window()->showErrorMessage(tr("Invalid credentials"));
                     changeStateTo(_currentState->state());

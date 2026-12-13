@@ -45,7 +45,7 @@ public:
 
     QString displayLanguage() const;
 
-    AccountStatePtr addNewAccount(AccountPtr newAccount);
+    AccountStatePtr addNewAccount(AccountPtr newAccount, AccountStatePtr previous = {});
 
     void showSettings();
 
@@ -55,7 +55,7 @@ public:
 
     SystemNotificationManager *systemNotificationManager() const;
 
-    void runNewAccountWizard();
+    void runNewAccountWizard(AccountStatePtr previous = {});
 
     QSystemTrayIcon *systemTrayIcon() const;
 
@@ -68,6 +68,7 @@ protected Q_SLOTS:
 private:
     explicit Application(const QString &displayLanguage, bool debugMode);
 
+    bool _wizardOpen = false;
     const bool _debugMode = false;
     SettingsDialog *_settingsDialog = nullptr;
 

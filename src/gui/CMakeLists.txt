@@ -162,7 +162,9 @@ IF( APPLE )
             guiutility_mac.mm
             folderwatcher_mac.cpp)
 elseif( WIN32 )
+    target_link_libraries(OpenCloudGui PRIVATE CldApi)
     target_sources(OpenCloudGui PRIVATE
+            ragradaccountswitch.cpp
             guiutility_win.cpp
             folderwatcher_win.cpp
             navigationpanehelper.cpp

@@ -20,6 +20,7 @@
 #include <QLocalSocket>
 #include <QLoggingCategory>
 #include <QUuid>
+#include <QtCore/qscopeguard.h>
 
 #include <comdef.h>
 #include <ntstatus.h>
@@ -491,6 +492,24 @@ void unregisterSyncRootShellExtensions(const QString &providerName, const QStrin
     qCInfo(lcCfApiWrapper) << u"Successfully unregistered SyncRoot Shell Extensions!";
 }
 #endif
+
+QString OCC::CfApiWrapper::syncRootIdForSwitch(const VfsSetupParams &params)
+{
+    return createSyncRootID(params.providerName, params.account->uuid(), params.filesystemPath());
+}
+
+QString OCC::CfApiWrapper::unregisterForSwitch(const QString &id)
+{
+    try {
+        winrt::init_apartment(winrt::apartment_type::multi_threaded);
+        const auto apartment = qScopeGuard([] { winrt::uninit_apartment(); });
+        std::lock_guard lock(sRegister_mutex);
+        winrt::StorageProviderSyncRootManager::Unregister(reinterpret_cast<const wchar_t *>(id.utf16()));
+        return {};
+    } catch (const winrt::hresult_error &ex) {
+        return Utility::formatWinError(ex.code());
+    }
+}
 
 OCC::Result<void, QString> OCC::CfApiWrapper::unregisterSyncRoot(const VfsSetupParams &params)
 {

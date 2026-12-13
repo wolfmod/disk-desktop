@@ -131,7 +131,7 @@ Folder::Folder(const FolderDefinition &definition, const AccountStatePtr &accoun
             _localDiscoveryTracker.data(), &LocalDiscoveryTracker::slotItemCompleted);
 
         connect(_accountState->account()->spacesManager(), &GraphApi::SpacesManager::spaceChanged, this, [this](GraphApi::Space *changedSpace) {
-            if (_definition.spaceId() == changedSpace->id()) {
+            if (space() == changedSpace) {
                 prepareFolder(path(), displayName(), changedSpace->drive().getDescription(), true);
                 Q_EMIT spaceChanged();
             }
@@ -253,40 +253,41 @@ void Folder::setIsReady(bool b)
     Q_EMIT isReadyChanged();
 }
 
+#ifdef Q_OS_WIN
+QByteArray Folder::explorerFolderIni(const QString &displayName, const QString &description)
+{
+    QByteArray bytes;
+    QTextStream out(&bytes, QIODevice::WriteOnly);
+    out.setEncoding(QStringConverter::Utf16);
+    out.setGenerateByteOrderMark(true);
+    out << u"[.ShellClassInfo]\r\nIconResource=" << QDir::toNativeSeparators(qApp->applicationFilePath()) << u"\r\nConfirmFileOp=1\r\n";
+    if (!displayName.isEmpty())
+        out << u"LocalizedResourcename=" << displayName << u"\r\n";
+    QString tip = description;
+    if (tip.isEmpty()) {
+        tip = Resources::JsonTheme::instance().applicationDisplayName();
+        if (!displayName.isEmpty())
+            tip += u" - "_s + displayName;
+    }
+    out << u"InfoTip=" << tip << u"\r\n";
+    out.flush();
+    return bytes;
+}
+#endif
+
 void Folder::prepareFolder(const QString &path, const QString &displayName, const QString &description, bool override)
 {
 #ifdef Q_OS_WIN
-    // First create a Desktop.ini so that the folder and favorite link show our application's icon.
     const QFileInfo desktopIniPath{u"%1/Desktop.ini"_s.arg(path)};
     if (!desktopIniPath.exists() || override) {
-        // we can't use QSettings as we require the file to be utf16 encoded
-        qCInfo(lcFolder) << u"Creating" << desktopIniPath.filePath() << u"to set a folder icon in Explorer.";
+        const auto bytes = explorerFolderIni(displayName, description);
         QFile file(desktopIniPath.filePath());
-        if (file.open(QIODevice::WriteOnly)) {
-            QTextStream out(&file);
-            out.setEncoding(QStringConverter::Utf16);
-            out.setGenerateByteOrderMark(true);
-            const QString eol = u"\r\n"_s;
-            out << u"[.ShellClassInfo]"_s << eol << //
-                u"IconResource="_s << QDir::toNativeSeparators(qApp->applicationFilePath()) << eol << //
-                u"ConfirmFileOp=1"_s << eol;
-            if (!displayName.isEmpty()) {
-                out << u"LocalizedResourcename="_s << displayName << eol;
-            }
-            out << u"InfoTip="_s;
-            if (description.isEmpty()) {
-                out << Resources::JsonTheme::instance().applicationDisplayName();
-                if (!displayName.isEmpty()) {
-                    out << u" - "_s << displayName;
-                }
-            } else {
-                out << description;
-            }
-            out << eol;
-        }
-    } else {
-        qCWarning(lcFolder) << u"Failed to write Desktop.ini";
+        const bool identical = file.open(QIODevice::ReadOnly) && file.size() == bytes.size() && file.read(bytes.size()) == bytes;
+        file.close();
+        if (!identical && (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.flush()))
+            qCWarning(lcFolder) << u"Failed to write Desktop.ini" << file.errorString();
     }
+
 
     const QString longFolderPath = FileSystem::longWinPath(path);
     const QString longDesktopIniPath = FileSystem::longWinPath(desktopIniPath.absoluteFilePath());
@@ -576,17 +577,24 @@ void Folder::createGuiLog(const QString &filename, LogStatus status, int count,
     }
 }
 
-void Folder::startVfs()
+VfsSetupParams Folder::vfsSetupParams()
 {
-    OC_ENFORCE(_vfs);
-    OC_ENFORCE(_vfs->mode() == _definition.virtualFilesMode);
-
     VfsSetupParams vfsParams(_accountState->account(), webDavUrl(), _definition.spaceId(), displayName(), _engine.get());
     vfsParams.journal = &_journal;
     vfsParams.providerDisplayName = Resources::JsonTheme::instance().applicationDisplayName();
     vfsParams.providerName = Resources::JsonTheme::instance().applicationName();
     vfsParams.providerVersion = Version::version();
     vfsParams.socketPath = Utility::socketApiSocketPath();
+    return vfsParams;
+}
+
+void Folder::startVfs()
+{
+    // Removal may finish before the queued startup callback runs.
+    if (!_vfs) {
+        return;
+    }
+    OC_ENFORCE(_vfs->mode() == _definition.virtualFilesMode);
 
     connect(&_engine->syncFileStatusTracker(), &SyncFileStatusTracker::fileStatusChanged,
         _vfs.data(), &Vfs::fileStatusChanged);
@@ -629,7 +637,7 @@ void Folder::startVfs()
     });
 
     slotNextSyncFullLocalDiscovery();
-    _vfs->start(vfsParams);
+    _vfs->start(vfsSetupParams());
 }
 
 void Folder::slotDiscardDownloadProgress()
@@ -861,12 +869,13 @@ void Folder::wipeForRemoval()
     QFile::remove(stateDbFile + QStringLiteral("-journal"));
 
 #ifdef Q_OS_WIN
-    // remove the desktop ini
-    QFile::remove(u"%1/Desktop.ini"_s.arg(_canonicalLocalPath));
+    // An account switch removes the verified file by handle after detaching the old watchers.
+    if (!_keepExplorerIniForVerifiedRemoval)
+        QFile::remove(u"%1/Desktop.ini"_s.arg(_canonicalLocalPath));
 #endif
 
     _vfs->stop();
-    _vfs->unregisterFolder();
+    _vfs->unregisterFolder(vfsSetupParams());
     _vfs.reset(nullptr); // warning: folder now in an invalid state
 }
 
